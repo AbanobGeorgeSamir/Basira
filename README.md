@@ -20,4 +20,3 @@ npx vercel --prod
 1. Open `mobile/` in Android Studio.
 2. Copy the binary model (`assets/models/egp_yolov8_int8.onnx`), voice clips (`res/raw/*.m4a`), and launcher icons (`res/mipmap-*`) from your original asset backup into `mobile/app/src/main/` if needed for full offline ONNX inference and bundled voice playback.
 3. Sync Gradle and run on an Android device (API 24+).
-"# Basira" 

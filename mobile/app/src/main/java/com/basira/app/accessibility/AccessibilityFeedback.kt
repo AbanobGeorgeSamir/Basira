@@ -11,7 +11,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
-import com.basira.app.R
 import com.basira.app.recognition.RecognitionResult
 import java.util.Locale
 import kotlin.math.abs
@@ -204,6 +203,11 @@ class AccessibilityFeedback(context: Context) {
         }
     }
 
+    private fun rawId(name: String): Int? {
+        val id = appContext.resources.getIdentifier(name, "raw", appContext.packageName)
+        return if (id != 0) id else null
+    }
+
     private fun humanClipForRecognition(result: RecognitionResult): Int? {
         if (result.currencyCode != "EGP") return null
         val d = result.denomination ?: return null
@@ -212,53 +216,54 @@ class AccessibilityFeedback(context: Context) {
         val isMetalCoin = (result.editionNoteEn?.contains("Metal Coin", ignoreCase = true) == true) ||
             (result.editionNoteAr?.contains("معدنية") == true)
 
-        if (isMetalCoin) {
-            return when (language) {
+        val clipName = if (isMetalCoin) {
+            when (language) {
                 VoiceLanguage.ARABIC -> when {
-                    abs(d - 0.25) < 0.001 -> R.raw.voice_ar_egp_coin_025
-                    abs(d - 0.50) < 0.001 -> R.raw.voice_ar_egp_coin_050
-                    abs(d - 1.0) < 0.001 -> R.raw.voice_ar_egp_coin_1
-                    abs(d - 2.0) < 0.001 -> R.raw.voice_ar_egp_coin_2
+                    abs(d - 0.25) < 0.001 -> "voice_ar_egp_coin_025"
+                    abs(d - 0.50) < 0.001 -> "voice_ar_egp_coin_050"
+                    abs(d - 1.0) < 0.001 -> "voice_ar_egp_coin_1"
+                    abs(d - 2.0) < 0.001 -> "voice_ar_egp_coin_2"
                     else -> null
                 }
                 VoiceLanguage.ENGLISH -> when {
-                    abs(d - 0.25) < 0.001 -> R.raw.voice_en_egp_coin_025
-                    abs(d - 0.50) < 0.001 -> R.raw.voice_en_egp_coin_050
-                    abs(d - 1.0) < 0.001 -> R.raw.voice_en_egp_coin_1
-                    abs(d - 2.0) < 0.001 -> R.raw.voice_en_egp_coin_2
+                    abs(d - 0.25) < 0.001 -> "voice_en_egp_coin_025"
+                    abs(d - 0.50) < 0.001 -> "voice_en_egp_coin_050"
+                    abs(d - 1.0) < 0.001 -> "voice_en_egp_coin_1"
+                    abs(d - 2.0) < 0.001 -> "voice_en_egp_coin_2"
+                    else -> null
+                }
+            }
+        } else {
+            when (language) {
+                VoiceLanguage.ARABIC -> when {
+                    abs(d - 0.25) < 0.001 -> "voice_ar_egp_025"
+                    abs(d - 0.50) < 0.001 -> "voice_ar_egp_050"
+                    abs(d - 1.0) < 0.001 -> "voice_ar_egp_1"
+                    abs(d - 2.0) < 0.001 -> "voice_ar_egp_coin_2"
+                    abs(d - 5.0) < 0.001 -> "voice_ar_egp_5"
+                    abs(d - 10.0) < 0.001 -> if (isPolymer) "voice_ar_egp_10_polymer" else "voice_ar_egp_10_paper"
+                    abs(d - 20.0) < 0.001 -> if (isPolymer) "voice_ar_egp_20_polymer" else "voice_ar_egp_20_paper"
+                    abs(d - 50.0) < 0.001 -> "voice_ar_egp_50"
+                    abs(d - 100.0) < 0.001 -> "voice_ar_egp_100"
+                    abs(d - 200.0) < 0.001 -> "voice_ar_egp_200"
+                    else -> null
+                }
+                VoiceLanguage.ENGLISH -> when {
+                    abs(d - 0.25) < 0.001 -> "voice_en_egp_025"
+                    abs(d - 0.50) < 0.001 -> "voice_en_egp_050"
+                    abs(d - 1.0) < 0.001 -> "voice_en_egp_1"
+                    abs(d - 2.0) < 0.001 -> "voice_en_egp_coin_2"
+                    abs(d - 5.0) < 0.001 -> "voice_en_egp_5"
+                    abs(d - 10.0) < 0.001 -> "voice_en_egp_10"
+                    abs(d - 20.0) < 0.001 -> "voice_en_egp_20"
+                    abs(d - 50.0) < 0.001 -> "voice_en_egp_50"
+                    abs(d - 100.0) < 0.001 -> "voice_en_egp_100"
+                    abs(d - 200.0) < 0.001 -> "voice_en_egp_200"
                     else -> null
                 }
             }
         }
-
-        return when (language) {
-            VoiceLanguage.ARABIC -> when {
-                abs(d - 0.25) < 0.001 -> R.raw.voice_ar_egp_025
-                abs(d - 0.50) < 0.001 -> R.raw.voice_ar_egp_050
-                abs(d - 1.0) < 0.001 -> R.raw.voice_ar_egp_1
-                abs(d - 2.0) < 0.001 -> R.raw.voice_ar_egp_coin_2
-                abs(d - 5.0) < 0.001 -> R.raw.voice_ar_egp_5
-                abs(d - 10.0) < 0.001 -> if (isPolymer) R.raw.voice_ar_egp_10_polymer else R.raw.voice_ar_egp_10_paper
-                abs(d - 20.0) < 0.001 -> if (isPolymer) R.raw.voice_ar_egp_20_polymer else R.raw.voice_ar_egp_20_paper
-                abs(d - 50.0) < 0.001 -> R.raw.voice_ar_egp_50
-                abs(d - 100.0) < 0.001 -> R.raw.voice_ar_egp_100
-                abs(d - 200.0) < 0.001 -> R.raw.voice_ar_egp_200
-                else -> null
-            }
-            VoiceLanguage.ENGLISH -> when {
-                abs(d - 0.25) < 0.001 -> R.raw.voice_en_egp_025
-                abs(d - 0.50) < 0.001 -> R.raw.voice_en_egp_050
-                abs(d - 1.0) < 0.001 -> R.raw.voice_en_egp_1
-                abs(d - 2.0) < 0.001 -> R.raw.voice_en_egp_coin_2
-                abs(d - 5.0) < 0.001 -> R.raw.voice_en_egp_5
-                abs(d - 10.0) < 0.001 -> R.raw.voice_en_egp_10
-                abs(d - 20.0) < 0.001 -> R.raw.voice_en_egp_20
-                abs(d - 50.0) < 0.001 -> R.raw.voice_en_egp_50
-                abs(d - 100.0) < 0.001 -> R.raw.voice_en_egp_100
-                abs(d - 200.0) < 0.001 -> R.raw.voice_en_egp_200
-                else -> null
-            }
-        }
+        return clipName?.let { rawId(it) }
     }
 
     fun setLanguage(lang: VoiceLanguage) {
@@ -304,7 +309,8 @@ class AccessibilityFeedback(context: Context) {
     }
 
     fun announceFailure(ar: String, en: String) {
-        val played = if (language == VoiceLanguage.ARABIC) playHumanClip(R.raw.voice_ar_retry) else false
+        val clipId = if (language == VoiceLanguage.ARABIC) rawId("voice_ar_retry") else null
+        val played = if (clipId != null) playHumanClip(clipId) else false
         if (!played) sayBilingual(ar, en)
         beepFail()
         if (hapticsEnabled) {
@@ -313,7 +319,8 @@ class AccessibilityFeedback(context: Context) {
     }
 
     fun announceCounterAdded(ar: String, en: String) {
-        val played = if (language == VoiceLanguage.ARABIC) playHumanClip(R.raw.voice_ar_added_counter) else false
+        val clipId = if (language == VoiceLanguage.ARABIC) rawId("voice_ar_added_counter") else null
+        val played = if (clipId != null) playHumanClip(clipId) else false
         if (!played) sayBilingual(ar, en)
         beepCounter()
         if (hapticsEnabled) {
@@ -333,13 +340,14 @@ class AccessibilityFeedback(context: Context) {
         if (hapticsEnabled) {
             vibrateWaveform(HapticPatternGenerator.patternForDenomination(denomination))
         }
-        val clip = when (denomination.roundToLong()) {
-            10L -> if (language == VoiceLanguage.ARABIC) R.raw.voice_ar_egp_10_polymer else R.raw.voice_en_egp_10
-            50L -> if (language == VoiceLanguage.ARABIC) R.raw.voice_ar_egp_50 else R.raw.voice_en_egp_50
-            100L -> if (language == VoiceLanguage.ARABIC) R.raw.voice_ar_egp_100 else R.raw.voice_en_egp_100
-            200L -> if (language == VoiceLanguage.ARABIC) R.raw.voice_ar_egp_200 else R.raw.voice_en_egp_200
+        val clipName = when (denomination.roundToLong()) {
+            10L -> if (language == VoiceLanguage.ARABIC) "voice_ar_egp_10_polymer" else "voice_en_egp_10"
+            50L -> if (language == VoiceLanguage.ARABIC) "voice_ar_egp_50" else "voice_en_egp_50"
+            100L -> if (language == VoiceLanguage.ARABIC) "voice_ar_egp_100" else "voice_en_egp_100"
+            200L -> if (language == VoiceLanguage.ARABIC) "voice_ar_egp_200" else "voice_en_egp_200"
             else -> null
         }
+        val clip = clipName?.let { rawId(it) }
         if (clip == null || !playHumanClip(clip)) {
             sayBilingual("نبضة فئة ${denomination.toLong()} جنيه", "Haptic pulse for ${denomination.toLong()}")
         }
