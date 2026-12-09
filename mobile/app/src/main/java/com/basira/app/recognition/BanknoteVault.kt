@@ -211,17 +211,6 @@ class BanknoteVault(
                     if (ranked.isNotEmpty() && ranked[0].second >= Orb.MIN_INL) {
                         val orbRes = parseOrbMatch(ranked)
                         votes.add(ModelVote("ORB_VAULT", 0.38f, orbRes))
-                        if (orbRes.confidence >= 88) {
-                            val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, roi) } catch (_: Exception) { null }
-                            return FrameAnalysis(
-                                result = orbRes,
-                                hasBanknoteLikeColor = true,
-                                detectedRoi = roi,
-                                wasAutoCropped = false,
-                                croppedPreview = preview,
-                                quality = quality
-                            )
-                        }
                     }
                 }
             } catch (_: Exception) {
@@ -257,19 +246,6 @@ class BanknoteVault(
                     egpEquivalent = null
                 )
                 votes.add(ModelVote("YOLOV8_TTA", 0.44f, yoloRes))
-                // Fast-path if neural detector is very confident (>= 88%) or agrees with ORB
-                if (yoloRes.confidence >= 88 || votes.size >= 2) {
-                    val fusedFast = EnsembleBanknoteFusion.fuse(votes) ?: yoloRes
-                    val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, neuralRoi) } catch (_: Exception) { null }
-                    return FrameAnalysis(
-                        result = fusedFast,
-                        hasBanknoteLikeColor = true,
-                        detectedRoi = neuralRoi,
-                        wasAutoCropped = neuralRoi.shouldAutoCrop,
-                        croppedPreview = preview,
-                        quality = quality
-                    )
-                }
             }
         }
 

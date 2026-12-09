@@ -131,7 +131,7 @@ object SmartFrameCropper {
             return SubjectRoi(
                 left = 0.12f, top = 0.14f, right = 0.88f, bottom = 0.86f,
                 areaFraction = 0.55f, shouldAutoCrop = true, shouldAutoZoom = false,
-                suggestedZoomMultiplier = 1.0f, isBanknoteShaped = true
+                suggestedZoomMultiplier = 1.0f, isBanknoteShaped = false
             )
         }
 

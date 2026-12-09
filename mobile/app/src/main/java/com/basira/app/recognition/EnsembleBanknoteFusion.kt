@@ -43,6 +43,10 @@ object EnsembleBanknoteFusion {
         var bestScore = -1f
 
         for ((_, group) in buckets) {
+            // A visual match (color, shape, coin ring, taught sample or YOLO) is
+            // not currency identity evidence. Require OCR to recognize the
+            // currency and denomination before any model can be announced.
+            if (group.none { it.modelName == "MLKIT_OCR_4WAY" }) continue
             val distinctModels = group.map { it.modelName }.toSet().size
             var weightedConf = 0f
             var weightSum = 0f

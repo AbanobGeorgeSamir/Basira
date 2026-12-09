@@ -91,6 +91,11 @@ object MetalCoinDetector {
         val cleanOcr = TextNormalizer.normalizeDigits(ocrText).uppercase()
         val normAr = TextNormalizer.normalizeArabic(ocrText)
 
+        // Shape and metallic colors are common in everyday objects. A coin
+        // requires readable Egyptian currency text plus its matching value.
+        val hasEgyptianCoinCue = Regex("\\b(EGP|EGYPT|EGYPTIAN)\\b|PIASTRE|جنيه|قرش")
+            .containsMatchIn(cleanOcr) || normAr.contains("جنيه") || normAr.contains("قرش")
+
         // Banknote-only cues (Central Bank of Egypt / larger banknote denominations) MUST NEVER be classified as metal coins
         val hasBanknoteOnlyCue = Regex(
             "CENTRAL\\s+BANK|\\b(FIVE|TEN|TWENTY|HUNDRED|5|10|20|100|200)\\b|\\bFIFTY\\s+POUNDS?\\b"
@@ -115,6 +120,8 @@ object MetalCoinDetector {
         val hasTwentyFiveCue = Regex("\\b(25|TWENTY[\\s-]*FIVE\\s+PIASTRES?)\\b").containsMatchIn(cleanOcr) ||
             normAr.contains("ربع جنيه") || normAr.contains("25 قرش")
 
+        if (!hasEgyptianCoinCue || !(hasOneCue || hasFiftyCue || hasTwentyFiveCue)) return null
+
         val isMetallicSurface = (ring.silverRatio >= 0.45f || ring.goldRatio >= 0.45f) &&
             (core.goldRatio >= 0.40f || core.silverRatio >= 0.40f)
 
@@ -122,7 +129,7 @@ object MetalCoinDetector {
         val isBiMetallicGoldCoreSilverRing = core.goldRatio >= 0.52f &&
             ring.silverRatio >= 0.52f &&
             (core.avgSat - ring.avgSat) >= 0.12f
-        if (isBiMetallicGoldCoreSilverRing) {
+        if (isBiMetallicGoldCoreSilverRing && hasOneCue) {
             val conf = (74 + (bestEdgeScore / 3).toInt() + (if (hasOneCue) 12 else 0)).coerceIn(74, 96)
             return buildCoinResult(egp, 1.0, confidence = conf)
         }
@@ -131,7 +138,7 @@ object MetalCoinDetector {
         val isUniformGoldCoin = core.goldRatio >= 0.58f &&
             ring.goldRatio >= 0.55f &&
             abs(core.avgSat - ring.avgSat) <= 0.16f
-        if (isUniformGoldCoin && (bestEdgeScore >= 22f || hasFiftyCue)) {
+        if (isUniformGoldCoin && hasFiftyCue) {
             val conf = (70 + (bestEdgeScore / 3).toInt() + (if (hasFiftyCue) 14 else 0)).coerceIn(70, 94)
             return buildCoinResult(egp, 0.50, confidence = conf)
         }
@@ -141,7 +148,7 @@ object MetalCoinDetector {
             ring.silverRatio >= 0.62f &&
             core.avgVal in 0.42f..0.94f &&
             ring.avgVal in 0.40f..0.94f
-        if (isUniformSilverCoin && (hasTwentyFiveCue || (bestEdgeScore >= 28f && contrastVsBg >= 0.22f && !hasOneCue && !hasFiftyCue))) {
+        if (isUniformSilverCoin && hasTwentyFiveCue) {
             val conf = (68 + (bestEdgeScore / 3).toInt() + (if (hasTwentyFiveCue) 16 else 0)).coerceIn(68, 92)
             return buildCoinResult(egp, 0.25, confidence = conf)
         }

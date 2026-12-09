@@ -30,15 +30,8 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
         RegexOption.IGNORE_CASE
     )
 
-    private val poundWordRegex = Regex("\\bPOUNDS?\\b", RegexOption.IGNORE_CASE)
-
     private val egyptCueRegex = Regex(
         "\\b(EGYPT|EGYPTIAN|PIASTRES?|CAIRO)\\b|مصر|المصري|جنيه|قرش|قروش",
-        RegexOption.IGNORE_CASE
-    )
-
-    private val foreignPoundCueRegex = Regex(
-        "\\b(ENGLAND|STERLING|SCOTLAND|BRITAIN|UNITED KINGDOM|SUDAN|SYRIA|LEBANON|LIBAN|GIBRALTAR|FALKLAND|GUERNSEY|JERSEY|ISLE OF MAN|HELENA)\\b|£|السودان|سوريا|لبنان",
         RegexOption.IGNORE_CASE
     )
 
@@ -85,8 +78,6 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
         val normAr = TextNormalizer.normalizeArabic(cleaned)
         val isPiastreNote = piastreIndicatorRegex.containsMatchIn(upper) || piastreIndicatorRegex.containsMatchIn(normAr)
         val hasEgyptCue = egyptCueRegex.containsMatchIn(upper) || egyptCueRegex.containsMatchIn(normAr)
-        val hasForeignPoundCue = foreignPoundCueRegex.containsMatchIn(upper) || foreignPoundCueRegex.containsMatchIn(normAr)
-
         val candidates = extractWeightedDenominations(upper, normAr, ocr.tokens, isPiastreNote)
         val currencyScores = scoreCurrencies(upper, normAr, hasEgyptCue)
 
@@ -94,7 +85,9 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
         val secondCurrency = currencyScores.getOrNull(1)
 
         // Case 1: Clear currency identified from unambiguous OCR text (any of the 168 world currencies)
-        if (topCurrency != null && topCurrency.score >= 28) {
+        if (topCurrency != null && topCurrency.score >= 28 &&
+            (secondCurrency == null || topCurrency.score - secondCurrency.score >= 8)
+        ) {
             val cur = topCurrency.currency
             val bestDenom = pickBestDenomination(cur, candidates, colorProfile, isPiastreNote)
             // NEVER announce a banknote without a verified denomination (prevents bare "جنيه مصري" sounding like 1 EGP!)
@@ -127,100 +120,27 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
             )
         }
 
-        // Case 2: Smart Egyptian Pound Disambiguation (bare "POUND"/"POUNDS" without foreign cues -> EGP, NEVER GBP!)
-        val egp = catalog.byCode("EGP")
-        if (egp != null && poundWordRegex.containsMatchIn(upper) && !hasForeignPoundCue) {
-            val bestDenom = pickBestDenomination(egp, candidates, colorProfile, isPiastreNote)
-            if (bestDenom != null && isValidEgpDenomination(bestDenom.value)) {
-                val colorBonus = ColorSignatureAnalyzer.colorBonus("EGP", bestDenom.value, colorProfile)
-                val (edAr, edEn) = ColorSignatureAnalyzer.editionHintForEgp(bestDenom.value, colorProfile)
-                val conf = (68 + colorBonus / 2 + (if (bestDenom.score >= 55) 10 else 0)).coerceIn(66, 94)
-                return buildResult(
-                    currency = egp,
-                    denom = bestDenom.value,
-                    editionAr = edAr,
-                    editionEn = edEn,
-                    confidence = conf,
-                    source = if (colorBonus > 0) RecognitionSource.HYBRID_OCR_COLOR else RecognitionSource.OCR_TEXT,
-                    runnerUp = null
-                )
-            }
-        }
-
-        // Case 3 (Strict Anti-False-Positive): Only infer EGP from numerals + HSV color when:
-        // - Explicit Egypt cue is present, OR
-        // - At least 2 distinct large occurrences of a multi-digit EGP denom (10, 20, 50, 100, 200) + strong HSV match (>=24).
-        if (egp != null && colorProfile != null) {
-            val egpCandidates = candidates.filter { cand ->
-                isValidEgpDenomination(cand.value) && (hasEgyptCue || cand.value >= 10.0)
-            }
-            if (egpCandidates.isNotEmpty()) {
-                val colorMatch = ColorSignatureAnalyzer.matchEgpSignature(
-                    colorProfile,
-                    egpCandidates.map { it.value }
-                )
-                val matchedCandidate = egpCandidates.firstOrNull { cand ->
-                    colorMatch != null && abs(cand.value - colorMatch.denomination) < 0.001
-                }
-                if (colorMatch != null && matchedCandidate != null) {
-                    val strongEvidence = if (hasEgyptCue) {
-                        colorMatch.score >= 18 && (matchedCandidate.maxHeightRatio >= 0.065f || matchedCandidate.score >= 35)
-                    } else {
-                        colorMatch.score >= 24 && matchedCandidate.tokenHits >= 2 && matchedCandidate.maxHeightRatio >= 0.075f
-                    }
-                    if (strongEvidence) {
-                        val conf = (62 + colorMatch.score + (if (matchedCandidate.maxHeightRatio >= 0.10f) 6 else 0)).coerceIn(66, 92)
-                        return buildResult(
-                            currency = egp,
-                            denom = colorMatch.denomination,
-                            editionAr = colorMatch.editionAr,
-                            editionEn = colorMatch.editionEn,
-                            confidence = conf,
-                            source = RecognitionSource.HYBRID_OCR_COLOR,
-                            runnerUp = null
-                        )
-                    }
-                }
-            }
-        }
-
-        // Case 4: Moderate currency mention + valid denomination
-        if (topCurrency != null && topCurrency.score >= 18) {
-            val cur = topCurrency.currency
-            val bestDenom = pickBestDenomination(cur, candidates, colorProfile, isPiastreNote)
-            if (bestDenom != null) {
-                return buildResult(
-                    currency = cur,
-                    denom = bestDenom.value,
-                    editionAr = null,
-                    editionEn = null,
-                    confidence = (54 + topCurrency.score).coerceIn(54, 80),
-                    source = RecognitionSource.OCR_TEXT,
-                    runnerUp = null
-                )
-            }
-        }
-
         return null
     }
 
     internal fun repairBanknoteNumberToken(rawToken: String): Int? {
         val clean = TextNormalizer.normalizeLatinUpper(rawToken)
             .trim { !it.isLetterOrDigit() && it != '/' && it != '-' }
-        if (clean.isEmpty() || clean.length > 7) return null
-        if (serialTokenRegex.matches(clean)) return null
+        if (clean.isEmpty() || clean.length > 10) return null
+        if (serialTokenRegex.matches(clean) && clean.any { it.isLetter() }) return null
         if (clean.contains('/') || clean.contains('-')) return null
 
-        clean.toIntOrNull()?.let { num ->
-            return if (num in 1900..2035) null else num
-        }
+        val grouped = clean.replace(",", "")
+        if (grouped != clean && !Regex("\\d{1,3}(,\\d{3})+").matches(clean)) return null
 
-        if (clean.length !in 2..5) return null
-        val digitCount = clean.count { it in '0'..'9' }
-        if (digitCount == 0 && clean !in setOf("IOO", "LOO", "ZOO", "SO")) return null
+        grouped.toIntOrNull()?.let { return it }
 
-        val repaired = buildString(clean.length) {
-            for (ch in clean) {
+        if (grouped.length !in 2..10) return null
+        val digitCount = grouped.count { it in '0'..'9' }
+        if (digitCount == 0 && grouped !in setOf("IOO", "LOO", "ZOO", "SO")) return null
+
+        val repaired = buildString(grouped.length) {
+            for (ch in grouped) {
                 when (ch) {
                     in '0'..'9' -> append(ch)
                     'O', 'D', 'Q' -> append('0')
@@ -232,8 +152,7 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
             }
         }
         val num = repaired.toIntOrNull() ?: return null
-        if (num in 1900..2035) return null
-        return if (num in VALID_INTEGER_DENOMS) num else null
+        return num
     }
 
     private fun extractWeightedDenominations(
@@ -270,8 +189,6 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
 
         for (tok in tokens) {
             val num = repairBanknoteNumberToken(tok.text) ?: continue
-            if (num !in VALID_INTEGER_DENOMS) continue
-
             val value: Double = when {
                 isPiastreNote && num == 25 -> 0.25
                 isPiastreNote && num == 50 -> 0.50
@@ -483,9 +400,5 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
     companion object {
         val EGP_ALL_DENOMS = listOf(0.25, 0.50, 1.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0)
         private val UNIQUE_SINGLE_SYMBOLS = setOf("€", "£", "₹", "₺", "₽", "₩", "₪", "฿", "₫", "₴", "₦", "₵", "₲", "₡", "₸", "₾", "֏", "₼", "₮", "﷼", "৳", "₭", "៛")
-        private val VALID_INTEGER_DENOMS = setOf(
-            1, 2, 3, 5, 10, 20, 25, 40, 50, 75, 100, 200, 250, 500,
-            1000, 2000, 5000, 10000, 20000, 25000, 50000, 100000, 200000, 500000, 1000000
-        )
     }
 }

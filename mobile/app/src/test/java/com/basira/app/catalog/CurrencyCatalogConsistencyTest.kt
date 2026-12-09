@@ -1,6 +1,10 @@
 package com.basira.app.catalog
 
 import com.basira.app.recognition.OcrBanknoteClassifier
+import com.basira.app.recognition.EnsembleBanknoteFusion
+import com.basira.app.recognition.ModelVote
+import com.basira.app.recognition.RecognitionResult
+import com.basira.app.recognition.RecognitionSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -56,6 +60,38 @@ class CurrencyCatalogConsistencyTest {
             assertEquals(text, value, classifier.classify(text)?.denomination)
         }
         assertNull(classifier.classify("CENTRAL BANK OF EGYPT TWO POUNDS"))
+    }
+
+    @Test
+    fun recognizesBothSidesFromCurrencyTextAndRejectsGenericMoneyLikeText() {
+        val classifier = OcrBanknoteClassifier(catalog)
+        assertEquals(20.0, classifier.classify("CENTRAL BANK OF EGYPT TWENTY POUNDS")?.denomination)
+        assertEquals(20.0, classifier.classify("ARAB REPUBLIC OF EGYPT 20")?.denomination)
+        assertNull(classifier.classify("20 NOTES ON A 2000 BUDGET"))
+        assertNull(classifier.classify("POUNDS 20"))
+    }
+
+    @Test
+    fun parsesCatalogValidatedLargeDenominationsAndGroupedDigits() {
+        val classifier = OcrBanknoteClassifier(catalog)
+        assertEquals(2_000_000.0, classifier.classify("IRR 2,000,000")?.denomination)
+        assertEquals(2_000_000.0, classifier.classify("IRR 2000000")?.denomination)
+    }
+
+    @Test
+    fun visualOnlyVotesCannotIdentifyAnObjectAsCurrency() {
+        val visualGuess = RecognitionResult(
+            currencyCode = "EGP", currencyNameAr = "جنيه مصري", currencyNameEn = "Egyptian Pound",
+            countryAr = "مصر", countryEn = "Egypt", denomination = 50.0, denominationText = "50",
+            confidence = 96, source = RecognitionSource.COLOR_SIGNATURE
+        )
+        assertNull(EnsembleBanknoteFusion.fuse(listOf(ModelVote("COLOR_SIGNATURE", 0.8f, visualGuess))))
+
+        val textMatch = visualGuess.copy(source = RecognitionSource.OCR_TEXT)
+        assertEquals(
+            "EGP",
+            EnsembleBanknoteFusion.fuse(listOf(ModelVote("MLKIT_OCR_4WAY", 0.42f, textMatch)))?.currencyCode
+        )
     }
 
     @Test
