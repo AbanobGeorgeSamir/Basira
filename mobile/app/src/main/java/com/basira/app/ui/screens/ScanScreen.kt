@@ -99,6 +99,7 @@ import com.basira.app.accessibility.VoiceLanguage
 import com.basira.app.camera.CameraFrameSource
 import com.basira.app.recognition.AutoScanStabilizer
 import com.basira.app.recognition.BanknoteVault
+import com.basira.app.recognition.LightingStatus
 import com.basira.app.recognition.CashCounter
 import com.basira.app.recognition.LiveScanOutcome
 import com.basira.app.recognition.RecognitionResult
@@ -145,6 +146,7 @@ fun ScanScreen(
     var maxZoom by remember { mutableFloatStateOf(4.0f) }
     var lastAutoZoomMs by remember { mutableLongStateOf(0L) }
     var lastSubjectSeenMs by remember { mutableLongStateOf(0L) }
+    var lastGuidanceMs by remember { mutableLongStateOf(0L) }
     var autoZoomedActive by remember { mutableStateOf(false) }
     var zoomAnimJob by remember { mutableStateOf<Job?>(null) }
 
@@ -262,12 +264,12 @@ fun ScanScreen(
                 if (analysis.result == null) {
                     
                     isErrorStatus = true
-                    statusText = if (isAr) "لم أتأكد — ضع العملة داخل الإطار وحسّن الإضاءة"
-                    else "Not sure — center currency inside the frame with good light"
-                    feedback.announceFailure(
-                        "لم أتأكد. ضع العملة داخل الإطار وحسن الإضاءة",
-                        "Not sure. Center the currency inside the frame with better lighting."
-                    )
+                    val qAr = analysis.quality?.guidanceAr
+                        ?: "لم أتأكد — ثبّت الورقة قليلاً أمام الكاميرا"
+                    val qEn = analysis.quality?.guidanceEn
+                        ?: "Not sure — hold the banknote steady in front of the camera"
+                    statusText = if (isAr) qAr else qEn
+                    feedback.announceFailure(qAr, qEn)
                 } else {
                     onConfirmedRecognition(analysis.result, analysis.wasAutoCropped, analysis.croppedPreview)
                 }
@@ -325,8 +327,26 @@ fun ScanScreen(
                                     lockingState = false
                                 }
                                 LiveScanOutcome.Idle -> {
-                                    
                                     lockingState = false
+                                    val q = analysis.quality
+                                    if (q != null) {
+                                        if (q.lighting == LightingStatus.TOO_DARK && !torchOn) {
+                                            if (cameraSource.setTorch(true)) {
+                                                torchOn = true
+                                                feedback.sayBilingual(
+                                                    "تم تشغيل الفلاش تلقائياً لتحسين الإضاءة",
+                                                    "Flash turned on automatically for better lighting"
+                                                )
+                                            }
+                                        } else if (q.guidanceAr != null && q.guidanceEn != null &&
+                                            (roi != null || analysis.hasBanknoteLikeColor) &&
+                                            (now - lastGuidanceMs > 5500L)
+                                        ) {
+                                            lastGuidanceMs = now
+                                            statusText = if (isAr) q.guidanceAr else q.guidanceEn
+                                            feedback.sayBilingual(q.guidanceAr, q.guidanceEn)
+                                        }
+                                    }
                                 }
                             }
                         }

@@ -20,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -223,7 +223,7 @@ fun ConvertScreen(
                         modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
-                            Icons.Rounded.VolumeUp,
+                            Icons.AutoMirrored.Rounded.VolumeUp,
                             contentDescription = if (isAr) "انطق النتيجة" else "Speak result",
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )

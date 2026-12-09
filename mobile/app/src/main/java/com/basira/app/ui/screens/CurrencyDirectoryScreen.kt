@@ -22,7 +22,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -198,7 +198,7 @@ fun CurrencyDirectoryScreen(
                                     modifier = Modifier.size(48.dp)
                                 ) {
                                     Icon(
-                                        Icons.Rounded.VolumeUp,
+                                        Icons.AutoMirrored.Rounded.VolumeUp,
                                         contentDescription = if (isAr) "اسمع تفاصيل العملة" else "Speak currency details",
                                         tint = MaterialTheme.colorScheme.primary
                                     )

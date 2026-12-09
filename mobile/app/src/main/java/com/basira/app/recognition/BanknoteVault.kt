@@ -1,6 +1,7 @@
 package com.basira.app.recognition
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -90,18 +91,19 @@ data class FrameAnalysis(
     val hasBanknoteLikeColor: Boolean,
     val detectedRoi: SubjectRoi? = null,
     val wasAutoCropped: Boolean = false,
-    val croppedPreview: Bitmap? = null
+    val croppedPreview: Bitmap? = null,
+    val quality: FrameQuality? = null
 )
 
 /**
- * Deepened BanknoteVault (v3.0 — Noteify-inspired offline neural architecture) uniting:
- * 1. Custom taught ORB samples (user vault override)
- * 2. Bundled offline YOLOv8s INT8 ONNX neural detector (`egp_yolov8_int8.onnx`) for ALL
- *    Egyptian Pound banknotes (5, 10, 20, 50, 100, 200 EGP — BOTH front "وش" AND back "ظهر")
- *    with exact bounding-box localization and near-zero false positives
- * 3. SmartFrameCropper + 4-angle bundled offline ML Kit Latin OCR (0°, 90°, 180°, 270°)
- *    for all 168 world currencies + Egyptian 1 EGP / 50pt / 25pt notes
- * 4. Strict multi-digit Arabic-Indic backup + MetalCoinDetector (25pt, 50pt, 1 EGP, 2 EGP coins)
+ * Basira v3.2.0 Blind-First Multi-Model AI Ensemble BanknoteVault:
+ * 1. FrameQualityAnalyzer: real-time Laplacian blur & luma lighting check for blind users
+ * 2. User-taught ORB Keypoint Vault (rotation & scale invariant)
+ * 3. Orientation-Invariant YOLOv8 INT8 ONNX Neural Detector with 4-way Test-Time Augmentation
+ *    (0°, 180°, 90°, 270° — automatically handles sideways, upside-down, and tilted notes)
+ * 4. SmartFrameCropper + 4-angle Bundled Offline ML Kit Latin OCR (0°, 90°, 180°, 270°)
+ * 5. Arabic-Indic Front Structural Detector + Egyptian Metal Coin Annulus Detector
+ * 6. EnsembleBanknoteFusion: weighted consensus voting with strict blind-safety confidence floor
  */
 class BanknoteVault(
     private val catalog: CurrencyCatalog,
@@ -132,8 +134,74 @@ class BanknoteVault(
         return analysis.result
     }
 
+    private fun rotateBitmap(src: Bitmap, degrees: Float): Bitmap {
+        if (degrees == 0f) return src
+        val matrix = Matrix().apply { postRotate(degrees) }
+        return Bitmap.createBitmap(src, 0, 0, src.width, src.height, matrix, true)
+    }
+
+    private suspend fun detectYoloOrientationInvariant(
+        bitmap: Bitmap,
+        isPortraitSubject: Boolean,
+        fullTta: Boolean
+    ): Pair<NeuralDetection, SubjectRoi>? {
+        val detector = egyptianNeuralDetector ?: return null
+        val angles = if (isPortraitSubject) {
+            if (fullTta) floatArrayOf(90f, 270f, 0f, 180f) else floatArrayOf(90f, 0f, 270f)
+        } else {
+            if (fullTta) floatArrayOf(0f, 180f, 90f, 270f) else floatArrayOf(0f, 180f, 90f)
+        }
+
+        var bestDet: NeuralDetection? = null
+        for (angle in angles) {
+            val candidateBmp = try {
+                if (angle == 0f) bitmap else rotateBitmap(bitmap, angle)
+            } catch (_: Throwable) {
+                continue
+            }
+            try {
+                val det = try { detector.detect(candidateBmp) } catch (_: Throwable) { null }
+                if (det != null && (bestDet == null || det.confidence > bestDet.confidence)) {
+                    bestDet = det
+                }
+                if (bestDet != null && bestDet.confidence >= 0.86f) {
+                    break
+                }
+            } finally {
+                if (candidateBmp !== bitmap) {
+                    try { candidateBmp.recycle() } catch (_: Exception) {}
+                }
+            }
+        }
+        return bestDet?.let { it to it.roi }
+    }
+
     suspend fun analyzeFrame(bitmap: Bitmap, tryMultiRotation: Boolean): FrameAnalysis {
-        // Priority 1: User-taught ORB vault samples (if any exist)
+        // Auto-deskew tilted/diagonal banknotes using PCA image moments (any angle 0..360°)
+        val deskewed = try { BanknoteDeskewer.deskewIfNeeded(bitmap) } catch (_: Throwable) { DeskewResult(bitmap, 0f, false) }
+        val alignedBitmap = deskewed.bitmap
+        try {
+            val aligned = analyzeAlignedFrame(alignedBitmap, bitmap, tryMultiRotation)
+            if (aligned.result != null || alignedBitmap === bitmap) return aligned
+            return analyzeAlignedFrame(bitmap, bitmap, tryMultiRotation)
+        } finally {
+            if (alignedBitmap !== bitmap) {
+                try { alignedBitmap.recycle() } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private suspend fun analyzeAlignedFrame(
+        bitmap: Bitmap,
+        originalBitmap: Bitmap,
+        tryMultiRotation: Boolean
+    ): FrameAnalysis {
+        val roi = try { SmartFrameCropper.detectRoi(bitmap) } catch (_: Exception) { null }
+        val quality = try { FrameQualityAnalyzer.analyze(bitmap, roi) } catch (_: Exception) { null }
+        val votes = mutableListOf<ModelVote>()
+        var bestRoi: SubjectRoi? = roi
+
+        // Model 1: User-taught ORB Keypoint Vault (rotation & scale invariant)
         if (samples.isNotEmpty()) {
             try {
                 val gray = Orb.grabGray(bitmap)
@@ -141,28 +209,38 @@ class BanknoteVault(
                 if (extracted.n >= 20) {
                     val ranked = Orb.rank(extracted, samples)
                     if (ranked.isNotEmpty() && ranked[0].second >= Orb.MIN_INL) {
-                        val orbRoi = try { SmartFrameCropper.detectRoi(bitmap) } catch (_: Exception) { null }
-                        val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, orbRoi) } catch (_: Exception) { null }
-                        return FrameAnalysis(
-                            result = parseOrbMatch(ranked),
-                            hasBanknoteLikeColor = true,
-                            detectedRoi = orbRoi,
-                            wasAutoCropped = false,
-                            croppedPreview = preview
-                        )
+                        val orbRes = parseOrbMatch(ranked)
+                        votes.add(ModelVote("ORB_VAULT", 0.38f, orbRes))
+                        if (orbRes.confidence >= 88) {
+                            val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, roi) } catch (_: Exception) { null }
+                            return FrameAnalysis(
+                                result = orbRes,
+                                hasBanknoteLikeColor = true,
+                                detectedRoi = roi,
+                                wasAutoCropped = false,
+                                croppedPreview = preview,
+                                quality = quality
+                            )
+                        }
                     }
                 }
             } catch (_: Exception) {
             }
         }
 
-        // Priority 2: Offline YOLOv8s INT8 Neural Detector for Egyptian Pounds (front & back)
+        // Model 2: Orientation-Invariant YOLOv8 INT8 ONNX Neural Detector (4-way TTA: 0/90/180/270)
         if (egyptianNeuralDetector != null) {
-            val neural = try { egyptianNeuralDetector.detect(bitmap) } catch (_: Throwable) { null }
-            if (neural != null) {
+            val neuralPair = detectYoloOrientationInvariant(
+                bitmap = bitmap,
+                isPortraitSubject = quality?.isPortraitSubject == true,
+                fullTta = tryMultiRotation
+            )
+            if (neuralPair != null) {
+                val (neural, neuralRoi) = neuralPair
+                bestRoi = neuralRoi
                 val egp = catalog.byCode("EGP")
                 val denomInt = neural.denomination.toLong().toString()
-                val res = RecognitionResult(
+                val yoloRes = RecognitionResult(
                     currencyCode = "EGP",
                     currencyNameAr = egp?.nameAr ?: "جنيه مصري",
                     currencyNameEn = egp?.nameEn ?: "Egyptian Pound",
@@ -178,19 +256,24 @@ class BanknoteVault(
                     source = RecognitionSource.HYBRID_OCR_COLOR,
                     egpEquivalent = null
                 )
-                val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, neural.roi) } catch (_: Exception) { null }
-                return FrameAnalysis(
-                    result = res,
-                    hasBanknoteLikeColor = true,
-                    detectedRoi = neural.roi,
-                    wasAutoCropped = neural.roi.shouldAutoCrop,
-                    croppedPreview = preview
-                )
+                votes.add(ModelVote("YOLOV8_TTA", 0.44f, yoloRes))
+                // Fast-path if neural detector is very confident (>= 88%) or agrees with ORB
+                if (yoloRes.confidence >= 88 || votes.size >= 2) {
+                    val fusedFast = EnsembleBanknoteFusion.fuse(votes) ?: yoloRes
+                    val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, neuralRoi) } catch (_: Exception) { null }
+                    return FrameAnalysis(
+                        result = fusedFast,
+                        hasBanknoteLikeColor = true,
+                        detectedRoi = neuralRoi,
+                        wasAutoCropped = neuralRoi.shouldAutoCrop,
+                        croppedPreview = preview,
+                        quality = quality
+                    )
+                }
             }
         }
 
-        // Priority 3: SmartFrameCropper + 4-angle ML Kit OCR + Arabic-Indic backup + MetalCoinDetector
-        val roi = try { SmartFrameCropper.detectRoi(bitmap) } catch (_: Exception) { null }
+        // Models 3, 4, 5: SmartFrameCropper + 4-angle ML Kit OCR + ArabicFrontDetector + MetalCoinDetector
         val shouldCrop = roi != null && roi.shouldAutoCrop
         val workingBitmap: Bitmap = try {
             if (shouldCrop) {
@@ -205,44 +288,26 @@ class BanknoteVault(
         }
 
         try {
-            val primary = runOcrAndCoinPipeline(workingBitmap, roi)
-            if (primary.result != null && primary.result.confidence >= 66) {
-                val preview = try { SmartFrameCropper.createPreviewThumbnail(bitmap, roi) } catch (_: Exception) { null }
-                return FrameAnalysis(
-                    result = primary.result,
-                    hasBanknoteLikeColor = primary.hasBanknoteLikeColor,
-                    detectedRoi = roi,
-                    wasAutoCropped = shouldCrop,
-                    croppedPreview = preview
-                )
+            val primary = runOcrAndCoinPipeline(workingBitmap, roi, votes)
+            var hasColor = primary.hasBanknoteLikeColor
+
+            if (workingBitmap !== bitmap && (primary.result == null || primary.result.confidence < 78)) {
+                val full = runOcrAndCoinPipeline(bitmap, roi, votes)
+                hasColor = hasColor || full.hasBanknoteLikeColor
             }
 
-            if (workingBitmap !== bitmap) {
-                val full = runOcrAndCoinPipeline(bitmap, roi)
-                val best = when {
-                    primary.result == null -> full.result
-                    full.result == null -> primary.result
-                    full.result.confidence > primary.result.confidence -> full.result
-                    else -> primary.result
-                }
-                val preview = if (best != null) {
-                    try { SmartFrameCropper.createPreviewThumbnail(bitmap, roi) } catch (_: Exception) { null }
-                } else null
-                return FrameAnalysis(
-                    result = best,
-                    hasBanknoteLikeColor = primary.hasBanknoteLikeColor || full.hasBanknoteLikeColor,
-                    detectedRoi = roi,
-                    wasAutoCropped = shouldCrop && best === primary.result,
-                    croppedPreview = preview
-                )
-            }
+            val fused = EnsembleBanknoteFusion.fuse(votes)
+            val preview = if (fused != null) {
+                try { SmartFrameCropper.createPreviewThumbnail(bitmap, bestRoi) } catch (_: Exception) { null }
+            } else null
 
             return FrameAnalysis(
-                result = primary.result,
-                hasBanknoteLikeColor = primary.hasBanknoteLikeColor,
-                detectedRoi = roi,
-                wasAutoCropped = false,
-                croppedPreview = null
+                result = fused,
+                hasBanknoteLikeColor = hasColor,
+                detectedRoi = bestRoi,
+                wasAutoCropped = shouldCrop && fused != null,
+                croppedPreview = preview,
+                quality = quality
             )
         } finally {
             if (workingBitmap !== bitmap) {
@@ -253,14 +318,15 @@ class BanknoteVault(
 
     private suspend fun runOcrAndCoinPipeline(
         bitmap: Bitmap,
-        roi: SubjectRoi?
+        roi: SubjectRoi?,
+        votes: MutableList<ModelVote>
     ): FrameAnalysis {
-        // Stage A: 4-angle Bundled Offline ML Kit Latin OCR (0°, 90°, 180°, 270°)
         val colorProfile = ColorSignatureAnalyzer.analyzeBitmap(bitmap)
         val hasBanknoteColor = ColorSignatureAnalyzer.looksLikeBanknoteColor(colorProfile)
 
+        // Model 3: 4-angle Bundled Offline ML Kit Latin OCR (0°, 90°, 180°, 270°)
         val rotations = intArrayOf(0, 90, 180, 270)
-        var bestResult: RecognitionResult? = null
+        var bestOcr: RecognitionResult? = null
         val accumulatedOcr = StringBuilder()
 
         for (rot in rotations) {
@@ -271,50 +337,41 @@ class BanknoteVault(
 
             val candidate = classifier.classifyFrame(ocrOut, colorProfile)
             if (candidate != null) {
-                if (bestResult == null || candidate.confidence > bestResult.confidence) {
-                    bestResult = candidate
+                if (bestOcr == null || candidate.confidence > bestOcr.confidence) {
+                    bestOcr = candidate
                 }
-                if (candidate.denomination != null && candidate.confidence >= 82) {
+                if (candidate.denomination != null && candidate.confidence >= 84) {
                     break
                 }
             }
         }
+        if (bestOcr != null) {
+            votes.add(ModelVote("MLKIT_OCR_4WAY", 0.42f, bestOcr))
+        }
 
-        // Stage B: Strict multi-digit Arabic-Indic corner backup (zero blind color guessing)
-        if (bestResult == null || bestResult.denomination == null || bestResult.confidence < 76) {
+        // Model 4: Arabic-Indic Front Structural Detector
+        if (bestOcr == null || bestOcr.denomination == null || bestOcr.confidence < 82) {
             val frontResult = ArabicFrontDetector.detectFromBitmap(bitmap, colorProfile, catalog, roi)
             if (frontResult != null) {
-                if (bestResult != null && bestResult.currencyCode == frontResult.currencyCode &&
-                    bestResult.denomination == frontResult.denomination
-                ) {
-                    bestResult = bestResult.copy(confidence = maxOf(bestResult.confidence, frontResult.confidence, 92))
-                } else if (bestResult == null || frontResult.confidence > bestResult.confidence) {
-                    bestResult = frontResult
-                }
+                votes.add(ModelVote("ARABIC_FRONT", 0.20f, frontResult))
             }
         }
 
-        // Stage C: Egyptian Metal Coin Detector (NEVER runs on rectangular banknotes!)
+        // Model 5: Egyptian Metal Coin Annulus Detector (never runs on rectangular banknotes)
         val isRectangularBanknote = roi != null && roi.areaFraction < 0.78f && roi.isBanknoteShaped
         val mightBeMetalCoin = !isRectangularBanknote && (
-            bestResult == null ||
-                bestResult.denomination == null ||
-                (bestResult.currencyCode == "EGP" && bestResult.denomination in listOf(0.25, 0.50, 1.0, 2.0))
+            bestOcr == null ||
+                bestOcr.denomination == null ||
+                (bestOcr.currencyCode == "EGP" && bestOcr.denomination in listOf(0.25, 0.50, 1.0, 2.0))
             )
         if (mightBeMetalCoin) {
             val coinResult = MetalCoinDetector.detectFromBitmap(bitmap, accumulatedOcr.toString(), catalog)
             if (coinResult != null) {
-                if (bestResult != null && bestResult.currencyCode == "EGP" &&
-                    bestResult.denomination == coinResult.denomination
-                ) {
-                    bestResult = coinResult.copy(confidence = maxOf(bestResult.confidence, coinResult.confidence, 92))
-                } else if (bestResult == null || coinResult.confidence > bestResult.confidence) {
-                    bestResult = coinResult
-                }
+                votes.add(ModelVote("METAL_COIN", 0.24f, coinResult))
             }
         }
 
-        return FrameAnalysis(bestResult, hasBanknoteColor)
+        return FrameAnalysis(bestOcr, hasBanknoteColor)
     }
 
     fun teach(bitmap: Bitmap, currencyCode: String, denominationInput: String, year: String = ""): TeachResult {

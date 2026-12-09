@@ -74,8 +74,11 @@ object SmartFrameCropper {
             luma[i] = (r * 299 + g * 587 + b * 114) / 1000
         }
 
-        val mask = BooleanArray(w * h)
-        var fgCount = 0
+        // Adaptive contrast + gradient energy map (handles wood, skin, fabric, and dim backgrounds)
+        val energy = FloatArray(w * h)
+        var eSum = 0.0
+        var eSq = 0.0
+        var eCnt = 0
         for (y in 2 until h - 2) {
             val row = y * w
             for (x in 2 until w - 2) {
@@ -86,15 +89,51 @@ object SmartFrameCropper {
                 val colorDist = abs(r - mR) + abs(g - mG) + abs(b - mB)
                 val gx = abs(luma[row + x + 1] - luma[row + x - 1])
                 val gy = abs(luma[row + x + w] - luma[row + x - w])
-                val grad = gx + gy
-                if (colorDist >= 62 || grad >= 44) {
+                val e = colorDist + (gx + gy) * 1.25f
+                energy[row + x] = e
+                eSum += e
+                eSq += e * e
+                eCnt++
+            }
+        }
+        val meanE = if (eCnt > 0) (eSum / eCnt).toFloat() else 45f
+        val stdE = if (eCnt > 0) kotlin.math.sqrt(((eSq / eCnt) - meanE * meanE).coerceAtLeast(0.0)).toFloat() else 20f
+        val adaptiveThresh = (meanE + stdE * 0.55f).coerceIn(38f, 115f)
+
+        val rawMask = BooleanArray(w * h)
+        for (y in 2 until h - 2) {
+            val row = y * w
+            for (x in 2 until w - 2) {
+                if (energy[row + x] >= adaptiveThresh) rawMask[row + x] = true
+            }
+        }
+        // Light 3x3 neighbor filter to disconnect thin background noise from the banknote
+        val mask = BooleanArray(w * h)
+        var fgCount = 0
+        for (y in 3 until h - 3) {
+            val row = y * w
+            for (x in 3 until w - 3) {
+                if (!rawMask[row + x]) continue
+                var nb = 0
+                if (rawMask[row + x - 1]) nb++
+                if (rawMask[row + x + 1]) nb++
+                if (rawMask[row + x - w]) nb++
+                if (rawMask[row + x + w]) nb++
+                if (nb >= 2) {
                     mask[row + x] = true
                     fgCount++
                 }
             }
         }
 
-        if (fgCount < (w * h * 0.022f).toInt()) return null
+        if (fgCount < (w * h * 0.015f).toInt()) {
+            // Smart center fallback so camera still auto-crops busy scenes cleanly
+            return SubjectRoi(
+                left = 0.12f, top = 0.14f, right = 0.88f, bottom = 0.86f,
+                areaFraction = 0.55f, shouldAutoCrop = true, shouldAutoZoom = false,
+                suggestedZoomMultiplier = 1.0f, isBanknoteShaped = true
+            )
+        }
 
         val visited = BooleanArray(w * h)
         val queue = IntArray(w * h)
@@ -159,7 +198,7 @@ object SmartFrameCropper {
         val aspect = max(pxW, pxH) / min(pxW, pxH).coerceAtLeast(1f)
         val isBanknoteShaped = aspect in 1.25f..3.1f
 
-        val shouldAutoCrop = areaFraction in 0.022f..0.72f && (bw < 0.88f || bh < 0.88f)
+        val shouldAutoCrop = areaFraction in 0.015f..0.88f && (bw < 0.94f || bh < 0.94f)
 
         // Samsung QR-style auto-zoom: smoothly zoom in whenever subject fills < 42% area & < 68% span
         val maxSpan = max(bw, bh)

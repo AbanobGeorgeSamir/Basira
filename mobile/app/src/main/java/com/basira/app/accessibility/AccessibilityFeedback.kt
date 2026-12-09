@@ -133,7 +133,7 @@ class AccessibilityFeedback(context: Context) {
     private fun applyBestHumanVoice(lang: VoiceLanguage) {
         val engine = tts ?: return
         val targetLocale = when (lang) {
-            VoiceLanguage.ARABIC -> Locale("ar", "EG")
+            VoiceLanguage.ARABIC -> Locale.forLanguageTag("ar-EG")
             VoiceLanguage.ENGLISH -> Locale.US
         }
         try {
@@ -161,7 +161,7 @@ class AccessibilityFeedback(context: Context) {
         }
         val r = engine.setLanguage(targetLocale)
         if (lang == VoiceLanguage.ARABIC && (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED)) {
-            engine.setLanguage(Locale("ar"))
+            engine.setLanguage(Locale.forLanguageTag("ar"))
         }
     }
 
@@ -309,7 +309,7 @@ class AccessibilityFeedback(context: Context) {
     }
 
     fun announceFailure(ar: String, en: String) {
-        val clipId = if (language == VoiceLanguage.ARABIC) rawId("voice_ar_retry") else null
+        val clipId = if (language == VoiceLanguage.ARABIC) rawId("voice_ar_retry") else rawId("voice_en_retry")
         val played = if (clipId != null) playHumanClip(clipId) else false
         if (!played) sayBilingual(ar, en)
         beepFail()
