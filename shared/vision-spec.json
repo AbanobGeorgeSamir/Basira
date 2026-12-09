@@ -1,0 +1,22 @@
+{
+  "engine": "Basira Vision",
+  "version": "1.0.0",
+  "description": "One recognition engine. Android and web bundle the same trained Egyptian front/back YOLOv8 model. General world currencies require currency-specific OCR. Standalone YOLO readings require at least 92 percent confidence and banknote-shaped geometry.",
+  "minConfidence": 68,
+  "minConfidenceAndroid": 60,
+  "models": [
+    { "id": "yolo", "name": "Basira YOLO", "kind": "neural", "weight": 0.5, "input": 416, "confidence": 0.48, "standaloneConfidence": 0.92, "banknoteAspectRatio": [1.25, 3.1], "asset": "models/egp_yolov8_int8.onnx", "androidAsset": "assets/models/egp_yolov8_int8.onnx", "classes": [10, 5, 50, 10, 100, 20, 200, 200, 50, 20, 5, 100] },
+    { "id": "vault-orb", "name": "ORB Vault", "kind": "feature-matching", "weight": 0.4 },
+    { "id": "embedding", "name": "Layout Embedding", "kind": "few-shot nearest-neighbour", "weight": 0.3, "minSimilarity": 0.86, "grid": [32, 16], "platforms": ["web"], "reference": "https://github.com/microsoft/banknote-net" },
+    { "id": "coin", "name": "Metal Coin AI", "kind": "colour-ring analysis", "weight": 0.28 },
+    { "id": "color", "name": "Colour Signature", "kind": "HSV profile match", "weight": 0.34 },
+    { "id": "spatial", "name": "Spatial Texture", "kind": "texture and hue band", "weight": 0.28 },
+    { "id": "ocr", "name": "Text OCR", "kind": "Tesseract LSTM (web) / ML Kit (Android)", "weight": 0.42 }
+  ],
+  "credits": [
+    { "project": "microsoft/banknote-net", "use": "few-shot embedding idea for assistive currency recognition" },
+    { "project": "Soroushcro/banknote-detector", "use": "ORB feature matching for banknotes" },
+    { "project": "rizanw/uang-matching", "use": "multi-scale edge template matching idea" },
+    { "project": "omgits0mar/Egyptian_currency_detection", "use": "YOLOv8 approach for Egyptian banknotes" }
+  ]
+}

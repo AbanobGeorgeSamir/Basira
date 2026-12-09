@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Basira" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#F6F7F3</item>
+        <item name="android:colorPrimary">#0B4F3A</item>
+        <item name="android:statusBarColor">#0B4F3A</item>
+    </style>
+    <color name="sovereign_emerald">#0B4F3A</color>
+    <color name="sovereign_emerald_dark">#07130F</color>
+    <color name="sovereign_gold">#9A6B00</color>
+</resources>
