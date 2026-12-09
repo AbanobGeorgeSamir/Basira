@@ -1,8 +1,8 @@
 # Basira — بصيرة (v1.0.0, Basira Vision)
 
-**One engine for all recognition.** Android and web bundle the same trained YOLOv8 model for Egyptian banknotes. It recognizes six Egyptian note values on either face; other catalog currencies are read from their printed currency names/codes and denominations. A standalone YOLO reading must be at least 92% confident and have a banknote-shaped detection box. The shared engine spec lives in [`shared/vision-spec.json`](shared/vision-spec.json).
+**One engine for all recognition.** Android and web use the same trained YOLOv8 model for Egyptian banknotes and fuse their models in `Basira Vision`. YOLO recognizes six Egyptian note values on either face; other catalog currencies require currency-specific OCR. A standalone YOLO reading must be at least 92% confident and have a banknote-shaped detection box. The web also uses a layout embedding model and has a 68% single-model confidence floor (Android: 60%). The shared engine spec lives in [`shared/vision-spec.json`](shared/vision-spec.json).
 
-**Basira** is an offline-first currency recognition and conversion assistant for blind and low-vision users. It runs on **Android (Kotlin + Jetpack Compose)** and as a **single-file web app**. It identifies banknotes and coins, converts between all world currencies, counts cash, and keeps a personal recognition vault — with Arabic (RTL) and English (LTR) voice guidance, and no network connection at runtime.
+**Basira** is an offline-first currency recognition and conversion assistant for blind and low-vision users. It runs on **Android (Kotlin + Jetpack Compose)** and as a **single-file web app**. It identifies banknotes and coins, converts between all world currencies, counts cash, and keeps a personal recognition vault — with Arabic (RTL) and English (LTR) voice guidance. Android recognition is on-device; the web loads ONNX Runtime Web from a CDN and its optional OCR needs an internet connection.
 
 - **Web app:** `web/index.html` (deployed path `/`)
 - **Android app:** `mobile/` (Gradle project, package `com.basira.app`)
@@ -11,7 +11,7 @@
 
 | Part | What it does |
 |---|---|
-| **Scan** | Live camera or photo input. Automatic 360° deskew (PCA moments), auto-crop of the note or coin, the **Basira Vision** recognition engine, spoken result, crop preview, and evidence-based confidence gates. |
+| **Scan** | Live camera or photo input. Automatic 360° deskew (PCA moments), auto-crop of the note or coin, the seven-model **Basira Vision** engine, spoken result, crop preview, and evidence-based confidence gates. |
 | **Convert** | Offline conversion across **168 currencies**. Editable USD reference rates saved on the device. Quick-compare matrix. |
 | **Currency directory** | All **168 currencies** with country, code, symbol, first-issue year and **every denomination type — paper, polymer and metal**. The catalogue holds **964 coin values, 962 paper notes and 71 polymer notes**. Each value carries a type dot (coin, paper, polymer), and values that exist in two materials show both. Search in Arabic or English, filter by region, speak any entry. |
 | **My Vault** | Optional teaching of rare or vintage notes (3 samples per label), export and import of the vault as JSON, plus voice, haptic and theme settings. |
@@ -24,7 +24,7 @@ Every capture passes the same pipeline before any model runs:
 1. **Quality gate** — Laplacian sharpness and brightness check. The app gives spoken guidance when the frame is blurred or too dark.
 2. **360° auto-deskew** — PCA image moments measure the tilt from −90° to +90° and straighten the note.
 3. **Auto-crop** — the banknote outline is detected and the frame is cropped, padded and contrast-stretched. The same crop is used for recognition and shown to the user.
-4. **Multiple evidence sources in one engine** — Basira Vision combines these sources and returns one decision:
+4. **Seven models in one engine** — Basira Vision combines these sources and returns one decision:
 
 | Model | Kind | Weight |
 |---|---|---|
@@ -38,7 +38,9 @@ Every capture passes the same pipeline before any model runs:
 
    Text OCR can identify all catalog currencies. A high-confidence, banknote-shaped YOLO detection can identify Egyptian notes without OCR; visual color/texture matches alone cannot identify currency. Matching models add confidence only after a valid currency reading exists.
 
-5. **Blind-safe output** — the result is spoken in Arabic or English, with denomination, currency, country, material (paper, polymer or coin) and confidence. A result below the 68% floor is rejected instead of guessed. A colour match that is too close to a second value is marked ambiguous, capped at 66%, and is not spoken on its own.
+   Votes fuse with consensus boosting. A single model must reach its platform's confidence floor to answer alone; two models that agree get a 10-point boost.
+
+5. **Blind-safe output** — the result is spoken in Arabic or English, with denomination, currency, country, material (paper, polymer or coin) and confidence. A result below the 68% web floor (60% Android floor) is rejected instead of guessed. A colour match that is too close to a second value is marked ambiguous, capped at 66%, and is not spoken on its own.
 6. **Text reading** — four-way OCR reads currency text and denominations from rotated captures. It knows Egyptian piastres and note values and matches the printed keywords of all 168 currencies.
 
 ## Accessibility
@@ -46,7 +48,7 @@ Every capture passes the same pipeline before any model runs:
 - Full Arabic RTL and English LTR interfaces with matching speech.
 - Large result type, distinct haptic pulses per denomination, and a Blind-First mode with jumbo controls.
 - Keyboard shortcuts: `Space` scan, `T` theme, `L` language, `B` blind mode.
-- No ads, no analytics, no account. The Android app includes its YOLO model and on-device OCR for offline use. The web app bundles the same model weights; its ONNX Runtime Web engine is loaded from a CDN, and its optional Arabic/English OCR also needs an internet connection.
+- No ads, no analytics, no account. Android includes its YOLO model and on-device OCR for offline use. The web app bundles the same model weights, but loads ONNX Runtime Web from a CDN; its optional Arabic/English OCR also needs an internet connection.
 
 ## What is new in v4.1
 
@@ -118,7 +120,7 @@ The web app is a static folder. The repo is ready for Vercel:
 
 1. Push the repo (already connected: `AbanobGeorgeSamir/Basira`).
 2. Vercel reads `vercel.json`: output folder `web`, clean URLs, cache headers.
-3. Deploy the bundled `web/models/egp_yolov8_int8.onnx` alongside the page so the Egyptian front/back model is available.
+3. Deploy `web/models/egp_yolov8_int8.onnx` alongside the page so the Egyptian front/back model is available (see `web/models/README.md`).
 4. Open the site over HTTPS. The camera and speech APIs need a secure context.
 
 CLI deploy:

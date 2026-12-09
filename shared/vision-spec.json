@@ -1,7 +1,7 @@
 {
   "engine": "Basira Vision",
   "version": "1.0.0",
-  "description": "One recognition engine. Android and web bundle the same trained Egyptian front/back YOLOv8 model. General world currencies require currency-specific OCR. Standalone YOLO readings require at least 92 percent confidence and banknote-shaped geometry.",
+  "description": "One recognition engine. Android and web bundle the same trained Egyptian front/back YOLOv8 model. General world currencies require currency-specific OCR. Standalone YOLO readings require at least 92 percent confidence and banknote-shaped geometry. The web adds layout embedding and uses a 68 percent single-model floor (Android: 60 percent).",
   "minConfidence": 68,
   "minConfidenceAndroid": 60,
   "models": [

@@ -26,3 +26,9 @@ detection box has banknote-like geometry. Lower-confidence readings can support
 a matching currency-specific OCR result. The web app also loads ONNX Runtime Web
 from its configured CDN; when the runtime cannot load, the OCR route remains
 available when online.
+
+## If the file is missing
+
+The app stays usable. The YOLO model switches off, and the other six models in
+the Basira Vision engine (ORB vault, layout embedding, metal coin, colour
+signature, spatial texture, text OCR) still run.
