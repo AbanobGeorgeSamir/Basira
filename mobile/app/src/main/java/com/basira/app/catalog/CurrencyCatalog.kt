@@ -46,7 +46,7 @@ class SharedPrefsRateStore(context: Context) : RateStore {
     }
 
     override fun saveCustomRate(code: String, usdRate: Double) {
-        if (usdRate <= 0.0) return
+        if (!usdRate.isFinite() || usdRate <= 0.0) return
         val current = loadCustomRates().toMutableMap()
         current[code.uppercase()] = usdRate
         persist(current)
@@ -83,7 +83,9 @@ class CurrencyCatalog(
 ) {
     private val byCodeMap: Map<String, Currency> = currencies.associateBy { it.code.uppercase() }
     private val byIdMap: Map<String, Currency> = currencies.associateBy { it.id.lowercase() }
-    private val customRates: MutableMap<String, Double> = rateStore.loadCustomRates().toMutableMap()
+    private val customRates: MutableMap<String, Double> = rateStore.loadCustomRates()
+        .filterValues { it.isFinite() && it > 0.0 }
+        .toMutableMap()
 
     fun all(): List<Currency> = currencies
 
@@ -97,14 +99,15 @@ class CurrencyCatalog(
 
     fun effectiveUsdRate(code: String): Double? {
         val upper = code.trim().uppercase()
-        return customRates[upper] ?: byCodeMap[upper]?.defaultUsdRate
+        return customRates[upper]
+            ?: byCodeMap[upper]?.defaultUsdRate?.takeIf { it.isFinite() && it > 0.0 }
     }
 
     fun hasCustomRate(code: String): Boolean = customRates.containsKey(code.trim().uppercase())
 
     fun setCustomUsdRate(code: String, usdRate: Double): Boolean {
         val upper = code.trim().uppercase()
-        if (usdRate <= 0.0 || !byCodeMap.containsKey(upper)) return false
+        if (!usdRate.isFinite() || usdRate <= 0.0 || !byCodeMap.containsKey(upper)) return false
         customRates[upper] = usdRate
         rateStore.saveCustomRate(upper, usdRate)
         return true
@@ -116,7 +119,7 @@ class CurrencyCatalog(
      */
     fun setCustomEgpPerUnit(code: String, egpPerUnit: Double): Boolean {
         val upper = code.trim().uppercase()
-        if (egpPerUnit <= 0.0 || !byCodeMap.containsKey(upper)) return false
+        if (!egpPerUnit.isFinite() || egpPerUnit <= 0.0 || !byCodeMap.containsKey(upper)) return false
         if (upper == "EGP") return false
         val egpRate = effectiveUsdRate("EGP") ?: 50.0
         val derivedUsdRate = egpRate / egpPerUnit
@@ -164,6 +167,7 @@ class CurrencyCatalog(
         val fromRate = effectiveUsdRate(from.code) ?: return null
         val toRate = effectiveUsdRate(to.code) ?: return null
         val converted = (amount / fromRate) * toRate
+        if (!converted.isFinite()) return null
         return ConversionResult(
             amount = amount,
             from = from,

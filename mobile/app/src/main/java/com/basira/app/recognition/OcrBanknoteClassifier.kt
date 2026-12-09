@@ -102,8 +102,7 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
 
             val colorBonus = ColorSignatureAnalyzer.colorBonus(cur.code, bestDenom.value, colorProfile)
             val (edAr, edEn) = if (cur.code == "EGP") {
-                if (abs(bestDenom.value - 2.0) < 0.001) "معدنية" to "Metal Coin"
-                else ColorSignatureAnalyzer.editionHintForEgp(bestDenom.value, colorProfile)
+                ColorSignatureAnalyzer.editionHintForEgp(bestDenom.value, colorProfile)
             } else null to null
 
             val denomBoost = when {
@@ -134,11 +133,7 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
             val bestDenom = pickBestDenomination(egp, candidates, colorProfile, isPiastreNote)
             if (bestDenom != null && isValidEgpDenomination(bestDenom.value)) {
                 val colorBonus = ColorSignatureAnalyzer.colorBonus("EGP", bestDenom.value, colorProfile)
-                val (edAr, edEn) = if (abs(bestDenom.value - 2.0) < 0.001) {
-                    "معدنية" to "Metal Coin"
-                } else {
-                    ColorSignatureAnalyzer.editionHintForEgp(bestDenom.value, colorProfile)
-                }
+                val (edAr, edEn) = ColorSignatureAnalyzer.editionHintForEgp(bestDenom.value, colorProfile)
                 val conf = (68 + colorBonus / 2 + (if (bestDenom.score >= 55) 10 else 0)).coerceIn(66, 94)
                 return buildResult(
                     currency = egp,
@@ -391,9 +386,10 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
         if (candidates.isEmpty()) return null
         val valid = candidates.filter { cand ->
             if (currency.code == "EGP") isValidEgpDenomination(cand.value)
-            else cand.value % 1.0 == 0.0 && cand.value.toInt() in currency.denominations
+            else currency.denominations.any { abs(it - cand.value) < 0.001 }
         }
-        val pool = if (valid.isNotEmpty()) valid else candidates
+        if (valid.isEmpty()) return null
+        val pool = valid
 
         if (currency.code == "EGP" && isPiastreNote) {
             pool.firstOrNull { abs(it.value - 0.50) < 0.001 || abs(it.value - 0.25) < 0.001 }?.let { return it }
@@ -477,7 +473,6 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
                 abs(denom - 0.25) < 0.001 -> "25 قرش (ربع جنيه مصري)" to "25 Piastres (0.25 EGP)"
                 abs(denom - 0.50) < 0.001 -> "50 قرش (نصف جنيه مصري)" to "50 Piastres (0.50 EGP)"
                 abs(denom - 1.0) < 0.001 -> "1 جنيه مصري" to "1 Egyptian Pound"
-                abs(denom - 2.0) < 0.001 -> "2 جنيه مصري" to "2 Egyptian Pounds"
                 else -> "${denom.toLong()} جنيه مصري" to "${denom.toLong()} Egyptian Pounds"
             }
         }
@@ -486,7 +481,7 @@ class OcrBanknoteClassifier(private val catalog: CurrencyCatalog) {
     }
 
     companion object {
-        val EGP_ALL_DENOMS = listOf(0.25, 0.50, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0)
+        val EGP_ALL_DENOMS = listOf(0.25, 0.50, 1.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0)
         private val UNIQUE_SINGLE_SYMBOLS = setOf("€", "£", "₹", "₺", "₽", "₩", "₪", "฿", "₫", "₴", "₦", "₵", "₲", "₡", "₸", "₾", "֏", "₼", "₮", "﷼", "৳", "₭", "៛")
         private val VALID_INTEGER_DENOMS = setOf(
             1, 2, 3, 5, 10, 20, 25, 40, 50, 75, 100, 200, 250, 500,

@@ -48,6 +48,7 @@ import com.basira.app.accessibility.HapticPatternGenerator
 import com.basira.app.accessibility.VoiceLanguage
 import com.basira.app.catalog.Currency
 import com.basira.app.catalog.CurrencyCatalog
+import com.basira.app.catalog.CurrencyDenominationCatalog
 import com.basira.app.catalog.CurrencyRegion
 import com.basira.app.ui.components.EditRateDialog
 import com.basira.app.ui.components.NoteDrawing
@@ -226,9 +227,22 @@ fun CurrencyDirectoryScreen(
 
                             if (expanded) {
                                 Spacer(modifier = Modifier.height(8.dp))
+                                val paperDenominations = CurrencyDenominationCatalog.paperFor(currency)
+                                val polymerDenominations = CurrencyDenominationCatalog.polymersFor(currency.code)
+                                val coinDenominations = CurrencyDenominationCatalog.coinsFor(currency.code)
                                 Text(
-                                    text = if (isAr) "الفئات الورقية الشائعة: ${currency.denominations.joinToString("، ")}"
-                                    else "Common banknotes: ${currency.denominations.joinToString(", ")}",
+                                    text = buildList {
+                                        if (paperDenominations.isNotEmpty()) {
+                                            add("${if (isAr) "الأوراق الورقية" else "Paper notes"}: ${paperDenominations.joinToString(if (isAr) "، " else ", ") { formatDenomination(currency.code, it, isAr) }}")
+                                        }
+                                        if (polymerDenominations.isNotEmpty()) {
+                                            add("${if (isAr) "أوراق البوليمر" else "Polymer notes"}: ${polymerDenominations.joinToString(if (isAr) "، " else ", ") { formatDenomination(currency.code, it, isAr) }}")
+                                        }
+                                        if (coinDenominations.isNotEmpty()) {
+                                            add("${if (isAr) "العملات المعدنية" else "Coins"}: ${coinDenominations.joinToString(if (isAr) "، " else ", ") { formatDenomination(currency.code, it, isAr) }}")
+                                        }
+                                        if (isEmpty()) add(if (isAr) "لا توجد فئات متداولة مدرجة" else "No circulating denominations listed")
+                                    }.joinToString("\n"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -285,4 +299,12 @@ fun CurrencyDirectoryScreen(
             onDismiss = { editingCurrency = null }
         )
     }
+}
+
+private fun formatDenomination(code: String, amount: Double, isAr: Boolean): String {
+    if (code == "EGP") {
+        if (amount == 0.25) return if (isAr) "25 قرش" else "25 piastres"
+        if (amount == 0.5) return if (isAr) "50 قرش" else "50 piastres"
+    }
+    return HapticPatternGenerator.formatAmount(amount)
 }

@@ -26,7 +26,7 @@ data class Currency(
     val firstIssue: String,
     val rarityAr: String,
     val rarityEn: String,
-    val denominations: List<Int> = listOf(1, 5, 10, 20, 50, 100),
+    val denominations: List<Double> = listOf(1.0, 5.0, 10.0, 20.0, 50.0, 100.0),
     val bankKeywords: List<String> = emptyList()
 )
 

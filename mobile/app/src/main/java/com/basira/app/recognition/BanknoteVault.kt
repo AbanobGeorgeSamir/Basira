@@ -362,7 +362,7 @@ class BanknoteVault(
         val mightBeMetalCoin = !isRectangularBanknote && (
             bestOcr == null ||
                 bestOcr.denomination == null ||
-                (bestOcr.currencyCode == "EGP" && bestOcr.denomination in listOf(0.25, 0.50, 1.0, 2.0))
+                (bestOcr.currencyCode == "EGP" && bestOcr.denomination in listOf(0.25, 0.50, 1.0))
             )
         if (mightBeMetalCoin) {
             val coinResult = MetalCoinDetector.detectFromBitmap(bitmap, accumulatedOcr.toString(), catalog)

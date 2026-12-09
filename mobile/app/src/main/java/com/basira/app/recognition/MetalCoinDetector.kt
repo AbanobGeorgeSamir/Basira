@@ -14,7 +14,6 @@ import kotlin.math.sqrt
  * - 1 EGP Metal Coin (جنيه مصري معدني): distinctive bi-metallic brass-gold inner core + silver-nickel outer ring
  * - 50 Piastres Metal Coin (نصف جنيه معدني): uniform brass-gold circular metallic coin
  * - 25 Piastres Metal Coin (ربع جنيه معدني): uniform silver-nickel circular metallic coin
- * - 2 EGP Metal Coin (2 جنيه مصري معدني): circular metallic coin verified with OCR ("2", "TWO POUNDS", "٢ جنيه")
  */
 object MetalCoinDetector {
 
@@ -106,23 +105,20 @@ object MetalCoinDetector {
             normAr.contains("مائتا")
         if (hasBanknoteOnlyCue) return null
 
-        val hasTwoCue = Regex("\\b(2|TWO\\s+POUNDS?)\\b").containsMatchIn(cleanOcr) ||
-            normAr.contains("جنيهان") || normAr.contains("جنيهين") || normAr.contains("2 جنيه")
         val hasOneCue = Regex("\\b(1|ONE\\s+POUND)\\b").containsMatchIn(cleanOcr) ||
             normAr.contains("جنيه واحد") || normAr.contains("1 جنيه")
+        val hasUnsupportedTwoCue = Regex("\\b(2|TWO\\s+POUNDS?)\\b").containsMatchIn(cleanOcr) ||
+            normAr.contains("جنيهان") || normAr.contains("جنيهين") || normAr.contains("2 جنيه")
+        if (hasUnsupportedTwoCue) return null
         val hasFiftyCue = Regex("\\b(50|FIFTY\\s+PIASTRES?)\\b").containsMatchIn(cleanOcr) ||
             normAr.contains("نصف جنيه") || normAr.contains("50 قرش")
         val hasTwentyFiveCue = Regex("\\b(25|TWENTY[\\s-]*FIVE\\s+PIASTRES?)\\b").containsMatchIn(cleanOcr) ||
             normAr.contains("ربع جنيه") || normAr.contains("25 قرش")
 
-        // 1. Check 2 EGP Metal Coin (requires OCR confirmation + circular metallic rim)
         val isMetallicSurface = (ring.silverRatio >= 0.45f || ring.goldRatio >= 0.45f) &&
             (core.goldRatio >= 0.40f || core.silverRatio >= 0.40f)
-        if (hasTwoCue && isMetallicSurface && bestEdgeScore >= 18f) {
-            return buildCoinResult(egp, 2.0, confidence = (78 + (bestEdgeScore / 3).toInt()).coerceIn(78, 94))
-        }
 
-        // 2. Check 1 EGP Bi-Metallic Coin: Brass-Gold inner core + Silver-Nickel outer ring!
+        // 1. Check 1 EGP Bi-Metallic Coin: Brass-Gold inner core + Silver-Nickel outer ring!
         val isBiMetallicGoldCoreSilverRing = core.goldRatio >= 0.52f &&
             ring.silverRatio >= 0.52f &&
             (core.avgSat - ring.avgSat) >= 0.12f
@@ -277,7 +273,6 @@ object MetalCoinDetector {
             abs(denom - 0.25) < 0.001 -> "25 قرش (ربع جنيه مصري)" to "25 Piastres (0.25 EGP)"
             abs(denom - 0.50) < 0.001 -> "50 قرش (نصف جنيه مصري)" to "50 Piastres (0.50 EGP)"
             abs(denom - 1.0) < 0.001 -> "1 جنيه مصري" to "1 Egyptian Pound"
-            abs(denom - 2.0) < 0.001 -> "2 جنيه مصري" to "2 Egyptian Pounds"
             else -> "${denom.toLong()} جنيه مصري" to "${denom.toLong()} Egyptian Pounds"
         }
         val denomText = when {

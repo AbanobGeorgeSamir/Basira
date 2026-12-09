@@ -33,5 +33,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: Basira-v3.1.0-APK
+          name: Basira-v1.0.0-APK
           path: mobile/app/build/outputs/apk/debug/app-debug.apk

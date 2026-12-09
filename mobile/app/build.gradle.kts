@@ -1,5 +1,16 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
+val releaseKeystorePath = providers.environmentVariable("BASIRA_KEYSTORE_PATH").orNull
+val releaseStorePassword = providers.environmentVariable("BASIRA_STORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("BASIRA_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("BASIRA_KEY_PASSWORD").orNull
+val releaseSigningConfigured = listOf(
+    releaseKeystorePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword
+).all { !it.isNullOrBlank() }
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -14,26 +25,30 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 13
-        versionName = "3.4.0"
+        versionName = "1.0.0"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
-    signingConfigs {
-        create("release") {
-            storeFile = file(System.getenv("BASIRA_KEYSTORE_PATH") ?: "basira-release.keystore")
-            storePassword = System.getenv("BASIRA_STORE_PASSWORD") ?: ""
-            keyAlias = System.getenv("BASIRA_KEY_ALIAS") ?: "basira"
-            keyPassword = System.getenv("BASIRA_KEY_PASSWORD") ?: ""
+    if (releaseSigningConfigured) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseStorePassword!!
+                keyAlias = releaseKeyAlias!!
+                keyPassword = releaseKeyPassword!!
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
